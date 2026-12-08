@@ -1,4 +1,4 @@
-"""Only fetch prepared Xcode input; never installs Unity or its modules."""
+"""Fetch prepared exports or plugin-check sources; never install Unity modules."""
 import json
 import os
 import re
