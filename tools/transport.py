@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from transfer import extract, join, require_draft, split, validate_export, validate_parts
+from transfer import extract, join, require_draft, split, validate_export, validate_native_check, validate_parts
 
 def gh(*args, stdout=subprocess.PIPE):
     return subprocess.run(['gh', *args], check=True, stdout=stdout, stderr=subprocess.PIPE).stdout
@@ -37,14 +37,15 @@ def probe():
     print(json.dumps({'freeDiskGiB': round(free / 1024 ** 3, 2), 'baseNativeDiskReserveSatisfied': free >= 30 * 1024 ** 3,
                       'deviceTested': False, 'gameInputUploaded': False}))
 
-def build(work):
+def build(work, check_only=False):
     repo, release = context()
     download(repo, release, 'input.json', work / 'input.json')
     manifest = json.loads((work / 'input.json').read_text())
     rows = validate_parts(manifest)
     unpacked = manifest.get('unpackedBytes')
-    if manifest.get('kind') != 'unity-ios-export' or not isinstance(unpacked, int) or unpacked <= 0:
-        raise ValueError('Input requires completed export size metadata')
+    expected_kind = 'ios-plugin-check' if check_only else 'unity-ios-export'
+    if manifest.get('kind') != expected_kind or not isinstance(unpacked, int) or unpacked <= 0:
+        raise ValueError('Input kind or size does not match the requested operation')
     if shutil.disk_usage(work).free < manifest['bytes'] * 2 + unpacked + 30 * 1024 ** 3:
         raise ValueError('Insufficient disk for input, extraction and native build')
     for row in rows:
@@ -54,12 +55,35 @@ def build(work):
     for row in rows:
         (work / row['name']).unlink()
     export = extract(archive, work / 'input')
-    validate_export(export)
     archive.unlink()
+    if check_only:
+        native_check(export, work / 'result')
+        return
+    validate_export(export)
     developer = subprocess.check_output(['xcode-select', '-p'], text=True).strip()
     with (work / 'native-run.log').open('w') as log:
         subprocess.run([sys.executable, str(Path(__file__).with_name('build.py')), str(export), str(work / 'result'),
                         '--developer-dir', developer], stdout=log, stderr=subprocess.STDOUT, check=True)
+
+def native_check(source, output):
+    files = validate_native_check(source)
+    output.mkdir()
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+    report = {'nativePluginCompilePassed': False, 'nativeBuildPassed': False,
+              'deviceTested': False, 'ipa': None, 'objects': [], 'deploymentTarget': '15.0'}
+    try:
+        with (output / 'build.log').open('w') as log:
+            for index, path in enumerate(files):
+                target = output / (str(index) + '.o')
+                subprocess.run(['xcrun', '--sdk', 'iphoneos', 'clang++', '-arch', 'arm64',
+                    '-isysroot', sdk, '-miphoneos-version-min=15.0', '-fobjc-arc', '-fmodules',
+                    '-Werror=return-type', '-Werror=unguarded-availability-new', '-c', str(path), '-o', str(target)],
+                    stdout=log, stderr=subprocess.STDOUT, check=True, timeout=120)
+                symbols = subprocess.check_output(['xcrun', 'nm', '-g', str(target)], text=True)
+                report['objects'].append({'source': path.name, 'symbols': symbols})
+        report['nativePluginCompilePassed'] = True
+    finally:
+        (output / 'build-result.json').write_text(json.dumps(report, indent=2))
 
 def upload(repo, release, path):
     # Check draft state again immediately before sending any game data.
@@ -100,6 +124,8 @@ def main():
     try:
         if mode == 'build':
             build(work)
+        elif mode == 'native-check':
+            build(work, check_only=True)
         elif mode == 'return':
             send_results(work)
         else:

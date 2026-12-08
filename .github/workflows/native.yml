@@ -7,7 +7,7 @@ on:
       mode:
         description: Check the Mac toolchain or compile a completed Unity export
         type: choice
-        options: [probe, build]
+        options: [probe, native-check, build]
         default: probe
         required: true
       release_id:
@@ -35,7 +35,7 @@ jobs:
         run: python3 tools/transport.py probe
 
   build:
-    if: inputs.mode == 'build'
+    if: inputs.mode == 'build' || inputs.mode == 'native-check'
     runs-on: macos-26-intel
     timeout-minutes: 90
     permissions:
@@ -48,8 +48,12 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Receive draft input and compile
+      - name: Receive draft export and compile the game
+        if: inputs.mode == 'build'
         run: python3 tools/transport.py build
+      - name: Compile native plugin sources against the device SDK
+        if: inputs.mode == 'native-check'
+        run: python3 tools/transport.py native-check
       - name: Return results to the unpublished draft
         if: always()
         run: python3 tools/transport.py return

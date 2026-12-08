@@ -8,6 +8,12 @@ Run `Native iOS build` with `mode=probe` to inspect the installed Xcode, iPhoneO
 SDK, memory and disk. This mode needs no build input. The runner is the standard
 `macos-26-intel` image. No larger or self-hosted runner is selected.
 
+`mode=native-check` compiles Objective-C++ plugins from an unpublished draft
+against the iPhoneOS SDK for arm64/iOS 15. The draft manifest must have kind
+`ios-plugin-check`, and `check-files.json` lists the `.mm` files in that input.
+This checks native compilation only; it does not link or run the game. Results
+and compiler logs return to the same draft. No Unity module is downloaded.
+
 For `mode=build`, supply an unpublished draft release ID with a verified
 `input.json` manifest and numbered input parts. Only a successful Unity export
 containing Menu, Main and Tutorial is accepted. The workflow never downloads

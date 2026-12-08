@@ -20,6 +20,19 @@ def validate_export(root):
         raise ValueError('Xcode project is missing')
     return report
 
+def validate_native_check(root):
+    root = Path(root).resolve()
+    files = json.loads((root / 'check-files.json').read_text()).get('files', [])
+    if not files:
+        raise ValueError('Native check requires source files')
+    sources = []
+    for name in files:
+        path = (root / name).resolve()
+        if not path.is_relative_to(root) or path.suffix != '.mm' or not path.is_file():
+            raise ValueError('Native check source must be a local Objective-C++ file')
+        sources.append(path)
+    return sources
+
 def split(source, folder, prefix, part_bytes=PART_BYTES):
     source, folder = Path(source), Path(folder)
     if not re.fullmatch(r'[a-z0-9-]+', prefix) or part_bytes <= 0:
