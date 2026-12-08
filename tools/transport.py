@@ -83,6 +83,8 @@ def native_check(source, output):
                 report['objects'].append({'source': path.name, 'symbols': symbols})
         report['nativePluginCompilePassed'] = True
     finally:
+        log_path = output / 'build.log'
+        report['compilerLogBytes'] = log_path.stat().st_size if log_path.exists() else None
         (output / 'build-result.json').write_text(json.dumps(report, indent=2))
 
 def upload(repo, release, path):
@@ -109,7 +111,7 @@ def send_results(work):
             upload(repo, release, result)
     for relative in ['result/build-result.json', 'result/build.log', 'native-run.log', 'transport-error.json']:
         source = work / relative
-        if source.is_file():
+        if source.is_file() and source.stat().st_size:
             copy = work / (run + '-' + source.name)
             shutil.copyfile(source, copy)
             upload(repo, release, copy)
@@ -132,8 +134,19 @@ def main():
             raise ValueError('Unknown mode')
     except Exception as error:
         # Detailed build output stays in draft files, not public Actions logs.
-        (work / 'transport-error.json').write_text(json.dumps({'stage': mode, 'type': type(error).__name__,
-                                                            'error': str(error), 'deviceTested': False}, indent=2))
+        diagnostic = work / 'transport-error.json'
+        stderr = getattr(error, 'stderr', None)
+        diagnostic.write_text(json.dumps({'stage': mode, 'type': type(error).__name__,
+            'error': str(error), 'stderr': stderr.decode(errors='replace') if isinstance(stderr, bytes) else stderr,
+            'deviceTested': False}, indent=2))
+        if mode == 'return':
+            try:
+                repo, release = context()
+                copy = work / (os.environ['GITHUB_RUN_ID'] + '-' + os.environ['GITHUB_RUN_ATTEMPT'] + '-return-error.json')
+                shutil.copyfile(diagnostic, copy)
+                upload(repo, release, copy)
+            except Exception:
+                pass  # The public log remains generic if the draft itself cannot be reached.
         print('Native job could not complete. Check the draft diagnostic assets.', file=sys.stderr)
         raise SystemExit(1)
 
