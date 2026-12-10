@@ -41,6 +41,10 @@ def main():
     if not (args.developer_dir/'usr/bin/xcodebuild').is_file():raise RuntimeError('Invalid Xcode developer directory')
     if shutil.disk_usage(output.parent).free<30*1024**3:raise RuntimeError('Need 30 GiB free before native build')
     os.environ['DEVELOPER_DIR']=str(args.developer_dir.resolve())
+    for tool_name in ('process_symbols.sh','usymtool','usymtoolarm64','lzma','MapFileParser.sh'):
+        tool_path=project/tool_name
+        if tool_path.is_file():
+            tool_path.chmod(tool_path.stat().st_mode|0o111)
     output.mkdir(parents=True)
     report={'startedAt':time.strftime('%Y-%m-%dT%H:%M:%S%z'),'export':str(project),'deviceTested':False,
         'signed':False,'requiresResigning':True,'nativeBuildPassed':False,'ipa':None}
